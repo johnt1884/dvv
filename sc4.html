@@ -1239,13 +1239,16 @@
             defaultOpt.textContent = 'Move to...';
             moveSelect.appendChild(defaultOpt);
 
-            allProjectFolders.forEach(proj => {
-                if (proj.path !== projectPath) {
-                    const opt = document.createElement('option');
-                    opt.value = proj.path;
-                    opt.textContent = proj.name;
-                    moveSelect.appendChild(opt);
-                }
+            moveSelect.addEventListener('mousedown', () => {
+                if (moveSelect.options.length > 1) return;
+                allProjectFolders.forEach(proj => {
+                    if (proj.path !== projectPath) {
+                        const opt = document.createElement('option');
+                        opt.value = proj.path;
+                        opt.textContent = proj.name;
+                        moveSelect.appendChild(opt);
+                    }
+                });
             });
 
             moveSelect.onclick = (e) => e.stopPropagation();
@@ -2213,41 +2216,6 @@
             }
 
             allProjectFolders = [...projectFolders];
-            console.log(`Initial projectFolders count: ${projectFolders.length}`);
-            if (g_rootHandle && g_rootHandle !== currentDirHandle) {
-                console.log(`Scanning root handle ${g_rootHandle.name} for additional project folders...`);
-                // If we have a root handle that is different from currentDirHandle,
-                // we should also scan it for other project folders to populate the move-to dropdown.
-                const rootProjectFolders = [];
-                async function findRootProjectFolders(dirHandle, currentPath = '') {
-                    for await (const entry of dirHandle.values()) {
-                        if (entry.kind === 'directory' && !skipDirs.has(entry.name.toLowerCase())) {
-                            const newPath = currentPath ? `${currentPath}\\${entry.name}` : entry.name;
-                            try {
-                                await findDirectoryHandleByName(entry, 'Edit Thumbnails');
-                                rootProjectFolders.push({ 
-                                    handle: entry, 
-                                    path: newPath, 
-                                    name: entry.name
-                                });
-                            } catch (e) {
-                                await findRootProjectFolders(entry, newPath);
-                            }
-                        }
-                    }
-                }
-                await findRootProjectFolders(g_rootHandle, '');
-                
-                // Merge unique projects based on path
-                const existingPaths = new Set(allProjectFolders.map(p => p.path));
-                rootProjectFolders.forEach(p => {
-                    if (!existingPaths.has(p.path)) {
-                        allProjectFolders.push(p);
-                    }
-                });
-                allProjectFolders.sort((a, b) => a.name.localeCompare(b.name));
-            }
-
             console.log(`Starting to process ${projectFolders.length} project folders...`);
             const allImageLoadPromises = [];
             let processedProjects = 0;
@@ -2781,7 +2749,7 @@
             const projectFolders = [];
             async function findProjectFolders(dirHandle, currentPath = '') {
                 for await (const entry of dirHandle.values()) {
-                    if (entry.kind === 'directory') {
+                    if (entry.kind === 'directory' && !skipDirs.has(entry.name.toLowerCase())) {
                         const newPath = currentPath ? `${currentPath}\\${entry.name}` : entry.name;
                         try {
                             await findDirectoryHandleByName(entry, 'Edit Thumbnails');
@@ -2857,7 +2825,7 @@
                             if (entry.kind === 'file' && entry.name.match(/\.(mp4|avi|mov|mkv)$/i)) {
                                 entry.subfolder = subfolder;
                                 videoFiles.push(entry);
-                            } else if (entry.kind === 'directory' && entry.name.toLowerCase() !== 'edit thumbnails' && entry.name.toLowerCase() !== 'thumbnails' && entry.name.toLowerCase() !== 'sc') {
+                            } else if (entry.kind === 'directory' && !skipDirs.has(entry.name.toLowerCase())) {
                                 await findVideos(entry, subfolder ? `${subfolder}\\${entry.name}` : entry.name);
                             }
                         }
