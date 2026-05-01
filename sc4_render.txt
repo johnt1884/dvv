@@ -1,0 +1,491 @@
+        async function renderVideosInternal(isNewOnly = false, sortBy = 'name-asc', isShortcutsOnly = false) {
+            console.log(`Starting renderVideosInternal (isNewOnly=${isNewOnly}, isShortcutsOnly=${isShortcutsOnly}, currentMode=${currentMode})`);
+            if (currentMode === 'root-sc' || currentMode === 'update-playlist-root') {
+                g_rootHandle = currentDirHandle;
+            }
+            createdObjectUrls.forEach(URL.revokeObjectURL);
+            createdObjectUrls = [];
+            canvases.clear();
+            shortcutSelections.clear();
+            initialShortcutSelections.clear();
+            thumbnailContainer.innerHTML = '';
+            allVideoFiles = [];
+
+            const projectFolders = [];
+
+            async function findProjectFolders(dirHandle, currentPath = '') {
+                 for await (const entry of dirHandle.values()) {
+                    if (entry.kind === 'directory' && !skipDirs.has(entry.name.toLowerCase())) {
+                        const newPath = currentPath ? `${currentPath}\\${entry.name}` : entry.name;
+                        try {
+                            await findDirectoryHandleByName(entry, 'Edit Thumbnails');
+
+                            let timestamp = 0;
+                            if (isNewOnly) {
+                                timestamp = (await getTimestamp(entry)) || 0;
+                            }
+
+                            projectFolders.push({
+                                handle: entry,
+                                path: newPath,
+                                name: entry.name,
+                                timestamp: timestamp
+                            });
+                        } catch (e) {
+                           await findProjectFolders(entry, newPath);
+                        }
+                    }
+                }
+            }
+
+            try {
+                await findDirectoryHandleByName(currentDirHandle, 'Edit Thumbnails');
+                let timestamp = 0;
+                if (isNewOnly) {
+                    timestamp = (await getTimestamp(currentDirHandle)) || 0;
+                }
+                projectFolders.push({
+                    handle: currentDirHandle,
+                    path: '',
+                    name: currentDirHandle.name,
+                    timestamp: timestamp
+                });
+            } catch (e) {
+                await findProjectFolders(currentDirHandle, '');
+            }
+
+            projectFolders.sort((a, b) => a.name.localeCompare(b.name));
+
+            let isProject = false;
+            try {
+                await findDirectoryHandleByName(currentDirHandle, 'Edit Thumbnails');
+                isProject = true;
+            } catch (e) {}
+
+            let rootScData = new Map();
+            let currentDirScData = new Map();
+            if (!isProject) {
+                currentDirScData = await getRootScData(currentDirHandle);
+            }
+
+            const hasProjectHeaders = Array.from(currentDirScData.keys()).some(k => k !== "");
+            if (hasProjectHeaders || (currentDirScData.size > 0 && !isProject)) {
+                // currentDirHandle looks like a root directory
+                g_rootHandle = currentDirHandle;
+                rootScData = currentDirScData;
+            } else if (g_rootHandle) {
+                // already have root handle
+                rootScData = await getRootScData(g_rootHandle);
+            } else if (!isNewOnly && (isProject || projectFolders.length > 0)) {
+                if (confirm("Would you like to select the root folder to enable root shortcut detection?")) {
+                    try {
+                        const rootHandle = await window.showDirectoryPicker();
+                        g_rootHandle = rootHandle;
+                        rootScData = await getRootScData(g_rootHandle);
+                    } catch (e) {}
+                }
+            }
+
+            if (projectFolders.length === 0) {
+                let msg = 'No "Edit Thumbnails" folders found in the selected directory or its subdirectories.';
+                if (currentMode === 'update-playlist-root') {
+                    msg += '\n\nIMPORTANT: For "Update Playlist Root", please select the PARENT directory of the "sc" folder, as this is where the video projects are located.';
+                }
+                alert(msg);
+                return;
+            }
+
+            // Pre-calculate sets/maps for root shortcuts for performance
+            const rootScDataSets = new Map();
+            for (const [key, val] of rootScData.entries()) {
+                rootScDataSets.set(key, val);
+            }
+
+            let rootShortcutDates = new Map(); // For update-playlist-root mode
+            if (currentMode === 'update-playlist-root' && g_rootHandle) {
+                try {
+                    let scDir = null;
+                    if (g_rootHandle.name.toLowerCase() === 'sc') {
+                        scDir = g_rootHandle;
+                    } else {
+                        // Try to find 'sc' folder case-insensitively
+                        for await (const entry of g_rootHandle.values()) {
+                            if (entry.kind === 'directory' && entry.name.toLowerCase() === 'sc') {
+                                scDir = entry;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (scDir) {
+                        for await (const entry of scDir.values()) {
+                        if (entry.kind === 'file') {
+                            const file = await entry.getFile();
+                            rootShortcutDates.set(entry.name.toLowerCase(), file.lastModified);
+                        }
+                    }
+                        console.log(`Loaded ${rootShortcutDates.size} shortcut dates for filtering.`);
+                    } else {
+                        console.warn("'sc' directory not found in the selected root.");
+                    }
+                } catch (e) {
+                    console.warn("Could not read sc directory for dates:", e);
+                }
+            }
+
+            if (g_rootHandle) {
+                for (const project of projectFolders) {
+                    try {
+                        const relativePathParts = await g_rootHandle.resolve(project.handle);
+                        if (relativePathParts) {
+                            project.path = relativePathParts.join('\\');
+                        }
+                    } catch (e) {
+                        console.warn(`Could not resolve path for ${project.name} relative to root.`);
+                    }
+                }
+            }
+
+            allProjectFolders = [...projectFolders];
+            if (g_rootHandle && g_rootHandle !== currentDirHandle) {
+                const rootProjectFolders = [];
+                async function findRootProjectFolders(dirHandle, currentPath = '') {
+                    for await (const entry of dirHandle.values()) {
+                        if (entry.kind === 'directory' && !skipDirs.has(entry.name.toLowerCase())) {
+                            const newPath = currentPath ? `${currentPath}\\${entry.name}` : entry.name;
+                            try {
+                                await findDirectoryHandleByName(entry, 'Edit Thumbnails');
+                                rootProjectFolders.push({ handle: entry, path: newPath, name: entry.name });
+                            } catch (e) {
+                                await findRootProjectFolders(entry, newPath);
+                            }
+                        }
+                    }
+                }
+                await findRootProjectFolders(g_rootHandle, '');
+                const existingPaths = new Set(allProjectFolders.map(p => p.path));
+                rootProjectFolders.forEach(p => {
+                    if (!existingPaths.has(p.path)) allProjectFolders.push(p);
+                });
+                allProjectFolders.sort((a, b) => a.name.localeCompare(b.name));
+            }
+            console.log(`Starting to process ${projectFolders.length} project folders...`);
+            const allImageLoadPromises = [];
+            let processedProjects = 0;
+            let firstCanvasRendered = false;
+            for (const project of projectFolders) {
+                try {
+                    console.log(`Processing project: ${project.name} (Path: ${project.path})`);
+                    const projectScData = await getScDataForProject(project.handle);
+                    const projectRotationData = await getRotationData(project.handle);
+
+                    const normalizedProjectName = normalizeProjectKey(project.name);
+                    const normalizedProjectPath = normalizeProjectKey(project.path);
+
+                    let rootProjectShortcutsSet = rootScDataSets.get(normalizedProjectName) || new Set();
+                    if (rootProjectShortcutsSet.size === 0 && normalizedProjectPath && normalizedProjectPath !== normalizedProjectName) {
+                        rootProjectShortcutsSet = rootScDataSets.get(normalizedProjectPath) || new Set();
+                    }
+
+                    const canvasId = getNextCanvasId();
+                    const canvasElements = [];
+                    let mostRecentShortcutTime = project.timestamp || 0;
+
+                    const projectVideoFiles = [];
+                    // Recursively find videos in subfolders
+                    async function findVideos(dirHandle, subfolder = '') {
+                        for await (const entry of dirHandle.values()) {
+                            if (entry.kind === 'file' && entry.name.match(/\.(mp4|avi|mov|mkv)$/i)) {
+                                try {
+                                    const file = await entry.getFile();
+                                    if (!isNewOnly || file.lastModified > mostRecentShortcutTime) {
+                                        // Store additional path info on the file object
+                                        file.subfolder = subfolder;
+                                        file.projectPath = project.path;
+                                        projectVideoFiles.push(file);
+                                    }
+                                } catch (fileErr) {
+                                    console.warn(`Could not get file for ${entry.name}:`, fileErr);
+                                }
+                            } else if (entry.kind === 'directory' && !skipDirs.has(entry.name.toLowerCase())) {
+                                await findVideos(entry, subfolder ? `${subfolder}\\${entry.name}` : entry.name);
+                            }
+                        }
+                    }
+                    await findVideos(project.handle);
+                    allVideoFiles.push(...projectVideoFiles);
+
+                    const editDirHandle = await findDirectoryHandleByName(project.handle, 'Edit Thumbnails');
+                    const landscapeFiles = [];
+                     for await (const entry of editDirHandle.values()) {
+                        if (entry.kind === 'file' && entry.name.match(/\.(jpe?g|png|gif|webp)$/i)) {
+                            landscapeFiles.push(await entry.getFile());
+                        }
+                    }
+
+                    const groupedFiles = landscapeFiles.reduce((acc, file) => {
+                        const match = file.name.match(/^(.*?)_(\d+)\.[^.]+$/);
+                        if (match) {
+                            const videoName = match[1];
+                            if (!acc[videoName]) acc[videoName] = [];
+                            acc[videoName].push(file);
+                        }
+                        return acc;
+                    }, {});
+
+                    const videoFileMap = new Map(projectVideoFiles.map(f => [f.name.substring(0, f.name.lastIndexOf('.')), f]));
+
+                    let videoNames = Object.keys(groupedFiles);
+                    videoNames.sort((a, b) => {
+                        if (sortBy === 'name-asc') return a.localeCompare(b);
+                        if (sortBy === 'name-desc') return b.localeCompare(a);
+                        const fileA = videoFileMap.get(a);
+                        const fileB = videoFileMap.get(b);
+                        const dateA = fileA ? fileA.lastModified : 0;
+                        const dateB = fileB ? fileB.lastModified : 0;
+                        if (sortBy === 'date-new') return dateB - dateA;
+                        if (sortBy === 'date-old') return dateA - dateB;
+                        return 0;
+                    });
+
+                    const projectRows = [];
+                    const hasAnyShortcuts = projectScData.size > 0 || rootProjectShortcutsSet.size > 0;
+
+                    for (const videoName of videoNames) {
+                        const videoFile = videoFileMap.get(videoName);
+                        if (!videoFile) continue;
+
+                        const hasProjectSc = checkShortcut(videoFile.name, projectScData);
+                        let rootScEntry = checkShortcut(videoFile.name, rootProjectShortcutsSet);
+
+                        // If not found in project-specific group, check if it's in a group named after the subfolder (for nested videos)
+                        if (!rootScEntry && videoFile.subfolder) {
+                            const subfolderLeaf = videoFile.subfolder.split(/[\\/]/).pop();
+                            if (subfolderLeaf) {
+                                const normalizedSubfolderLeaf = normalizeProjectKey(subfolderLeaf);
+                                const subfolderRootScSet = rootScDataSets.get(normalizedSubfolderLeaf);
+                                if (subfolderRootScSet) {
+                                    rootScEntry = checkShortcut(videoFile.name, subfolderRootScSet);
+                                }
+                            }
+                        }
+
+                        // Also check the global/ungrouped shortcuts if still not found
+                        if (!rootScEntry) {
+                            const globalRootScSet = rootScDataSets.get("");
+                            if (globalRootScSet) {
+                                rootScEntry = checkShortcut(videoFile.name, globalRootScSet);
+                            }
+                        }
+
+                        let hasRootSc = rootScEntry !== false;
+
+                        // In update-playlist-root mode, we ALSO check if the shortcut file exists directly in sc/
+                        let scDate = null;
+                        if (currentMode === 'update-playlist-root') {
+                            scDate = getShortcutDate(videoFile.name, rootShortcutDates);
+                            if (scDate !== null) {
+                                hasRootSc = true;
+                            }
+                        }
+
+                        if (isShortcutsOnly) {
+                            if (currentMode === 'root-sc' || currentMode === 'playlist-root') {
+                                if (!hasRootSc) continue;
+                            } else if (currentMode === 'update-playlist-root') {
+                                if (!hasRootSc) continue;
+                                const effectiveDate = scDate || videoFile.lastModified;
+                                if (playlistCreationTime && effectiveDate <= (playlistCreationTime + 1000)) continue;
+                            } else if (hasAnyShortcuts) {
+                                if (!hasProjectSc && !hasRootSc) continue;
+                            }
+                        }
+
+                        if (isNewOnly && mostRecentShortcutTime && videoFile.lastModified <= mostRecentShortcutTime) {
+                            continue;
+                        }
+
+                        const files = groupedFiles[videoName].sort((a, b) => {
+                            const aNum = parseInt(a.name.substring(a.name.lastIndexOf('_') + 1));
+                            const bNum = parseInt(b.name.substring(b.name.lastIndexOf('_') + 1));
+                            return aNum - bNum;
+                        });
+
+                        const rowDiv = document.createElement('div');
+                        rowDiv.className = 'landscape-row';
+                        rowDiv.dataset.videoName = videoName;
+                        rowDiv.dataset.projectPath = project.path;
+
+                        projectRows.push({ rowDiv, videoFile, files, initialShortcutType: '', hasProjectSc, hasRootSc, rootScEntry });
+                    }
+
+                    if (projectRows.length === 0) continue;
+
+                    const groupHeader = document.createElement('h2');
+                    groupHeader.className = 'project-header';
+                    const groupHeaderText = document.createElement('span');
+                    const projectPrefix = (currentMode === 'root-sc' || currentMode === 'sc') ? 'Root Shortcuts: ' : '';
+                    groupHeaderText.textContent = `${projectPrefix}${project.name} (${projectRows.length} ${projectRows.length === 1 ? 'video' : 'videos'})`;
+                    groupHeader.appendChild(groupHeaderText);
+
+                    if (isNewOnly) {
+                        const headerDateInfo = document.createElement('span');
+                        headerDateInfo.className = 'date-info';
+                        headerDateInfo.textContent = `Last Shortcut: ${new Date(mostRecentShortcutTime).toLocaleString()}`;
+                        groupHeader.appendChild(headerDateInfo);
+                    } else if (currentMode === 'update-playlist-root' && playlistCreationTime) {
+                        const headerDateInfo = document.createElement('span');
+                        headerDateInfo.className = 'date-info';
+                        headerDateInfo.textContent = `Playlist Cutoff: ${new Date(playlistCreationTime).toLocaleString()}`;
+                        groupHeader.appendChild(headerDateInfo);
+                    }
+                    canvasElements.push(groupHeader);
+
+                    for (const rowData of projectRows) {
+                        const { rowDiv, videoFile, files, hasProjectSc, hasRootSc, rootScEntry } = rowData;
+
+                        const rowHeader = document.createElement('h3');
+                        rowHeader.className = 'project-header';
+                        rowHeader.style.fontSize = '1em';
+                        rowHeader.style.marginTop = '10px';
+                        rowHeader.style.borderBottom = 'none';
+                        rowHeader.appendChild(createDeleteCross(videoFile.name, project.path, videoFile.subfolder, rowDiv));
+                        const rowHeaderText = document.createElement('span');
+                        rowHeaderText.textContent = videoFile.name;
+                        rowHeader.appendChild(rowHeaderText);
+
+                        rowDiv.prepend(rowHeader);
+                        rowDiv.appendChild(createRowActionBar(videoFile.name, project.path, videoFile.subfolder, rowDiv));
+                        const dateInfo = document.createElement('div');
+                        dateInfo.className = 'date-info';
+                        dateInfo.textContent = `Created: ${new Date(videoFile.lastModified).toLocaleString()}`;
+                        rowDiv.appendChild(dateInfo);
+
+                        let multiplierInput;
+                        if (currentMode === 'playlist-root') {
+                            const navContainer = document.createElement('div');
+                            navContainer.className = 'playlist-nav-container';
+                            rowDiv.appendChild(navContainer);
+                            multiplierInput = document.createElement('input');
+                            multiplierInput.type = 'number';
+                            multiplierInput.className = 'multiplier-input';
+                            multiplierInput.value = 1;
+                            multiplierInput.min = 1;
+                            multiplierInput.title = 'Add to playlist multiple times';
+                            navContainer.appendChild(multiplierInput);
+                            multiplierInput.addEventListener('change', () => {
+                                const key = project.path + '|' + videoFile.name;
+                                const existingSelection = shortcutSelections.get(key);
+                                if (existingSelection) existingSelection.multiplier = parseInt(multiplierInput.value) || 1;
+                            });
+                            multiplierInput.addEventListener('click', (e) => e.stopPropagation());
+                        }
+
+                        const thumbnailsContainer = document.createElement('div');
+                        thumbnailsContainer.className = 'thumbnails-container';
+                        rowDiv.appendChild(thumbnailsContainer);
+
+                        let initialShortcutType = '';
+                        if (rootScEntry && typeof rootScEntry === 'string') {
+                            if (rootScEntry === 'BOTH') initialShortcutType = 'both-sc';
+                            else if (rootScEntry === 'ROOT') initialShortcutType = 'root-sc';
+                        }
+                        if (!initialShortcutType) {
+                            if (hasProjectSc && hasRootSc) initialShortcutType = 'both-sc';
+                            else if (hasProjectSc) initialShortcutType = 'subfolder-sc';
+                            else if (hasRootSc) initialShortcutType = 'root-sc';
+                        }
+
+                        const rotData = projectRotationData.get(videoFile.name.toLowerCase()) || { rotation: "0", flipped: false };
+                        const rotation = rotData.rotation;
+                        const flipped = rotData.flipped;
+
+                        if ((initialShortcutType || rotation !== "0" || flipped) && currentMode !== 'playlist-root' && currentMode !== 'update-playlist-root') {
+                            const key = project.path + '|' + videoFile.name;
+                            const selectionData = {
+                                videoName: videoFile.name, projectPath: project.path, subfolder: videoFile.subfolder,
+                                type: initialShortcutType || '', rotation: rotation, flipped: flipped
+                            };
+                            shortcutSelections.set(key, selectionData);
+                            initialShortcutSelections.set(key, { type: initialShortcutType, rotation: rotation, flipped: flipped });
+                        }
+
+                        canvasElements.push(rowDiv);
+                        updateRowUI(rowDiv, videoFile.name, project.path);
+
+                        rowDiv.addEventListener('click', (e) => {
+                            if (e.target.closest('.bar-button') || e.target.closest('.delete-cross') || e.target.closest('.multiplier-input') || e.target.closest('.move-to-selector') || e.target.closest('h3')) return;
+                            const key = project.path + '|' + videoFile.name;
+                            const selection = shortcutSelections.get(key);
+                            const activeRotation = (selection && selection.rotation) ? selection.rotation : rotation;
+                            const activeFlipped = (selection && selection.flipped) ? selection.flipped : false;
+                            playVideo(videoFile, activeRotation, activeFlipped);
+                        });
+
+                        files.forEach(file => {
+                            const wrapper = document.createElement('div');
+                            wrapper.className = 'thumbnail-wrapper';
+                            const img = new Image();
+                            img.className = 'thumbnail';
+                            img.dataset.fileName = file.name;
+                            if (initialShortcutType && currentMode !== 'playlist-root' && currentMode !== 'update-playlist-root') img.classList.add('selected-' + initialShortcutType);
+                            if (rotation !== "0") img.classList.add('rotate-' + rotation);
+                            if (flipped) img.classList.add('flipped');
+                            wrapper.appendChild(img);
+                            thumbnailsContainer.appendChild(wrapper);
+
+                            const promise = new Promise((resolve, reject) => {
+                                img.onload = () => {
+                                    img.dataset.originalWidth = img.width;
+                                    img.dataset.originalHeight = img.height;
+                                    debouncedLayout();
+                                    resolve();
+                                };
+                                img.onerror = reject;
+                            });
+                            const url = URL.createObjectURL(file);
+                            createdObjectUrls.push(url);
+                            img.src = url;
+                            allImageLoadPromises.push(promise);
+                        });
+                    }
+                    if (projectRows.length > 0) {
+                        const hr = document.createElement('hr');
+                        canvasElements.push(hr);
+                        canvases.set(canvasId, { id: canvasId, name: project.name, elements: canvasElements, path: project.path });
+                    }
+                    processedProjects++;
+                    if (!firstCanvasRendered && canvases.size > 0) {
+                        renderCanvas(canvases.keys().next().value);
+                        firstCanvasRendered = true;
+                    }
+                    if (processedProjects % 5 === 0 || processedProjects === projectFolders.length) {
+                        console.log(`Processed ${processedProjects}/${projectFolders.length} projects...`);
+                        populateCanvasDropdown();
+                        await new Promise(r => setTimeout(r, 0)); // Yield to main thread
+                    }
+                } catch (err) {
+                    console.error(`Error processing project ${project.name}:`, err);
+                }
+            }
+            // Final render check in case no canvas was rendered yet
+            if (canvases.size > 0 && !firstCanvasRendered) {
+                renderCanvas(canvases.keys().next().value);
+            } else if (canvases.size === 0) {
+                thumbnailContainer.innerHTML = ''; // Clear display area
+            }
+            populateCanvasDropdown(); // Ensure all loaded projects are in the dropdown
+        }
+
+
+        async function renderScNewMode() {
+            console.log("--- Starting renderScNewMode (v2) ---");
+            thumbnailContainer.innerHTML = '';
+            canvases.clear();
+            shortcutSelections.clear();
+            createdObjectUrls.forEach(URL.revokeObjectURL);
+            createdObjectUrls = [];
+
+            try {
+                const scnewHandle = await currentDirHandle.getFileHandle('scnew.txt');
+                const scnewFile = await scnewHandle.getFile();

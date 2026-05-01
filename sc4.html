@@ -2216,6 +2216,28 @@
             }
 
             allProjectFolders = [...projectFolders];
+            if (g_rootHandle && g_rootHandle !== currentDirHandle) {
+                const rootProjectFolders = [];
+                async function findRootProjectFolders(dirHandle, currentPath = '') {
+                    for await (const entry of dirHandle.values()) {
+                        if (entry.kind === 'directory' && !skipDirs.has(entry.name.toLowerCase())) {
+                            const newPath = currentPath ? `${currentPath}\\${entry.name}` : entry.name;
+                            try {
+                                await findDirectoryHandleByName(entry, 'Edit Thumbnails');
+                                rootProjectFolders.push({ handle: entry, path: newPath, name: entry.name });
+                            } catch (e) {
+                                await findRootProjectFolders(entry, newPath);
+                            }
+                        }
+                    }
+                }
+                await findRootProjectFolders(g_rootHandle, '');
+                const existingPaths = new Set(allProjectFolders.map(p => p.path));
+                rootProjectFolders.forEach(p => {
+                    if (!existingPaths.has(p.path)) allProjectFolders.push(p);
+                });
+                allProjectFolders.sort((a, b) => a.name.localeCompare(b.name));
+            }
             console.log(`Starting to process ${projectFolders.length} project folders...`);
             const allImageLoadPromises = [];
             let processedProjects = 0;
@@ -2508,6 +2530,7 @@
                     }
                     if (processedProjects % 5 === 0 || processedProjects === projectFolders.length) {
                         console.log(`Processed ${processedProjects}/${projectFolders.length} projects...`);
+                        populateCanvasDropdown();
                         await new Promise(r => setTimeout(r, 0)); // Yield to main thread
                     }
                 } catch (err) {
@@ -2518,9 +2541,9 @@
             if (canvases.size > 0 && !firstCanvasRendered) {
                 renderCanvas(canvases.keys().next().value);
             } else if (canvases.size === 0) {
-                populateCanvasDropdown(); // Ensure dropdown is cleared if no projects found
                 thumbnailContainer.innerHTML = ''; // Clear display area
             }
+            populateCanvasDropdown(); // Ensure all loaded projects are in the dropdown
         }
 
 
