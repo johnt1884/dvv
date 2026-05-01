@@ -24,6 +24,8 @@
             background-color: var(--bg-color);
             color: #ffffff;
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            max-width: 100vw;
+            overflow-x: hidden;
         }
         .main-container {
             display: flex;
@@ -165,6 +167,10 @@
         .row-action-group-right {
             display: flex;
             align-items: center;
+            overflow: hidden;
+            flex-grow: 1;
+            justify-content: flex-end;
+            margin-left: 10px;
         }
         .delete-cross {
             font-size: 1.4em;
@@ -357,7 +363,7 @@
             color: var(--header-text-color);
             font-weight: bold;
             font-size: 1em;
-            margin-left: 20px;
+            margin-left: 10px;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -1169,8 +1175,6 @@
             
             const leftGroup = document.createElement('div');
             leftGroup.className = 'row-action-group-left';
-            
-            leftGroup.appendChild(createDeleteCross(videoName, projectPath, subfolder, rowDiv));
 
             const createBtn = (text, onClick, type = null, color = null) => {
                 const btn = document.createElement('button');
@@ -1283,6 +1287,9 @@
 
             const rightGroup = document.createElement('div');
             rightGroup.className = 'row-action-group-right';
+
+            rightGroup.appendChild(createDeleteCross(videoName, projectPath, subfolder, rowDiv));
+
             const nameSpan = document.createElement('span');
             nameSpan.className = 'row-video-name';
             nameSpan.textContent = videoName;
@@ -2495,15 +2502,6 @@
                         canvasElements.push(rowDiv);
                         updateRowUI(rowDiv, videoFile.name, project.path);
 
-                        rowDiv.addEventListener('click', (e) => {
-                            if (e.target.closest('.bar-button') || e.target.closest('.delete-cross') || e.target.closest('.multiplier-input') || e.target.closest('.move-to-selector') || e.target.closest('h3')) return;
-                            const key = project.path + '|' + videoFile.name;
-                            const selection = shortcutSelections.get(key);
-                            const activeRotation = (selection && selection.rotation) ? selection.rotation : rotation;
-                            const activeFlipped = (selection && selection.flipped) ? selection.flipped : false;
-                            playVideo(videoFile, activeRotation, activeFlipped);
-                        });
-
                         files.forEach(file => {
                             const wrapper = document.createElement('div');
                             wrapper.className = 'thumbnail-wrapper';
@@ -2525,6 +2523,16 @@
                                 };
                                 img.onerror = reject;
                             });
+
+                        img.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            const key = project.path + '|' + videoFile.name;
+                            const selection = shortcutSelections.get(key);
+                            const activeRotation = (selection && selection.rotation) ? selection.rotation : rotation;
+                            const activeFlipped = (selection && selection.flipped) ? selection.flipped : false;
+                            playVideo(videoFile, activeRotation, activeFlipped);
+                        });
+
                             const url = URL.createObjectURL(file);
                             createdObjectUrls.push(url);
                             img.src = url;
@@ -2675,28 +2683,6 @@
                             updateRowUI(rowDiv, videoBaseName, subfolderName);
 
                              let videoFile;
-                             rowDiv.addEventListener('click', async (e) => {
-                                // If a button was clicked, don't trigger play
-                                if (e.target.closest('.bar-button') || e.target.closest('.delete-cross') || e.target.closest('.multiplier-input') || e.target.closest('.move-to-selector') || e.target.closest('h3')) {
-                                    return;
-                                }
-                                if (!videoFile) {
-                                    for await (const entry of subfolderHandle.values()) {
-                                        if (entry.kind === 'file' && entry.name.startsWith(videoBaseName)) {
-                                            videoFile = await entry.getFile();
-                                            break;
-                                        }
-                                    }
-                                }
-                                if (videoFile) {
-                                    const key = subfolderName + '|' + videoBaseName;
-                                    const selection = shortcutSelections.get(key);
-                                    const activeRotation = (selection && selection.rotation) ? selection.rotation : rotation;
-                                    const activeFlipped = (selection && selection.flipped) ? selection.flipped : false;
-                                    playVideo(videoFile, activeRotation, activeFlipped);
-                                }
-                            });
-
                              projectVideoCount++;
                              landscapeFiles.forEach(file => {
                                 const wrapper = document.createElement('div');
@@ -2720,6 +2706,26 @@
                                     };
                                     img.onerror = reject;
                                 });
+
+                                img.addEventListener('click', async (e) => {
+                                    e.stopPropagation();
+                                    if (!videoFile) {
+                                        for await (const entry of subfolderHandle.values()) {
+                                            if (entry.kind === 'file' && entry.name.startsWith(videoBaseName)) {
+                                                videoFile = await entry.getFile();
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    if (videoFile) {
+                                        const key = subfolderName + '|' + videoBaseName;
+                                        const selection = shortcutSelections.get(key);
+                                        const activeRotation = (selection && selection.rotation) ? selection.rotation : rotation;
+                                        const activeFlipped = (selection && selection.flipped) ? selection.flipped : false;
+                                        playVideo(videoFile, activeRotation, activeFlipped);
+                                    }
+                                });
+
                                 const url = URL.createObjectURL(file);
                                 createdObjectUrls.push(url);
                                 img.src = url;
@@ -2902,7 +2908,7 @@
                     rowDiv.className = 'landscape-row';
                     rowDiv.dataset.projectPath = project.path;
 
-                    rowDiv.appendChild(createRowActionBar('playlist_entry', project.path, candidateVideos[currentIndex].subfolder, rowDiv));
+                    rowDiv.appendChild(createRowActionBar('Playlist Item', project.path, candidateVideos[currentIndex].subfolder, rowDiv));
 
                     const navContainer = document.createElement('div');
                     navContainer.className = 'playlist-nav-container';
@@ -2966,7 +2972,7 @@
                         });
 
                         thumbnailsContainer.innerHTML = '';
-                        const key = project.path + '|playlist_entry';
+                        const key = project.path + '|Playlist Item';
                         let selection = shortcutSelections.get(key);
                         if (selection) {
                             selection.videoName = video.name;
@@ -2988,11 +2994,18 @@
                                 layoutLandscapeThumbnails();
                             };
 
+                            img.addEventListener('click', (e) => {
+                                e.stopPropagation();
+                                const activeRotation = (selection && selection.rotation) ? selection.rotation : "0";
+                                const activeFlipped = (selection && selection.flipped) ? selection.flipped : false;
+                                playVideo(videoFile, activeRotation, activeFlipped);
+                            });
+
                             const url = URL.createObjectURL(file);
                             createdObjectUrls.push(url);
                             img.src = url;
                         });
-                        updateRowUI(rowDiv, 'playlist_entry', project.path);
+                        updateRowUI(rowDiv, 'Playlist Item', project.path);
                         localStorage.setItem(`playlist-thumb-index-${project.path}`, index);
                     };
 
@@ -3010,23 +3023,11 @@
                         updateDisplayedVideo(currentIndex);
                     };
 
-                    rowDiv.addEventListener('click', async (e) => {
-                        if (e.target.closest('.bar-button') || e.target.closest('.delete-cross') || e.target.closest('.multiplier-input') || e.target.closest('.playlist-nav-btn') || e.target.closest('.move-to-selector') || e.target.closest('h3')) {
-                            return;
-                        }
-                        const video = candidateVideos[currentIndex];
-                        const videoFile = await video.getFile();
-                        const key = project.path + '|playlist_entry';
-                        const selection = shortcutSelections.get(key);
-                        const activeRotation = (selection && selection.rotation) ? selection.rotation : "0";
-                        const activeFlipped = (selection && selection.flipped) ? selection.flipped : false;
-                        playVideo(videoFile, activeRotation, activeFlipped);
-                    });
 
-                    updateRowUI(rowDiv, 'playlist_entry', project.path);
+                    updateRowUI(rowDiv, 'Playlist Item', project.path);
 
                     multiplierInput.addEventListener('change', () => {
-                        const key = project.path + '|playlist_entry';
+                        const key = project.path + '|Playlist Item';
                         const existingSelection = shortcutSelections.get(key);
                         if (existingSelection) {
                             existingSelection.multiplier = parseInt(multiplierInput.value) || 1;
