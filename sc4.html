@@ -148,7 +148,7 @@
         }
         .row-action-bar {
             display: flex;
-            justify-content: flex-start;
+            justify-content: space-between;
             align-items: center;
             padding: 4px 20px;
             background-color: var(--toolbar-color);
@@ -159,13 +159,15 @@
         }
         .row-action-group-left {
             display: flex;
+            align-items: center;
             gap: 5px;
         }
         .row-action-group-right {
             display: flex;
+            align-items: center;
         }
         .delete-cross {
-            font-size: 1.8em;
+            font-size: 1.4em;
             color: var(--delete-sc-color);
             cursor: pointer;
             line-height: 1;
@@ -178,7 +180,9 @@
             margin-right: 10px;
             background-color: white;
             border-radius: 4px;
-            padding: 0 4px;
+            padding: 0 6px;
+            height: 28px;
+            box-sizing: border-box;
         }
         .delete-cross:hover {
             opacity: 1;
@@ -348,6 +352,15 @@
             top: 0;
             width: 30px;
             text-align: right;
+        }
+        .row-video-name {
+            color: var(--header-text-color);
+            font-weight: bold;
+            font-size: 1em;
+            margin-left: 20px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
         .dropdown-content {
             display: none;
@@ -1157,6 +1170,8 @@
             const leftGroup = document.createElement('div');
             leftGroup.className = 'row-action-group-left';
             
+            leftGroup.appendChild(createDeleteCross(videoName, projectPath, subfolder, rowDiv));
+
             const createBtn = (text, onClick, type = null, color = null) => {
                 const btn = document.createElement('button');
                 btn.className = 'bar-button row-bar-btn';
@@ -1265,6 +1280,15 @@
             leftGroup.appendChild(moveSelect);
 
             bar.appendChild(leftGroup);
+
+            const rightGroup = document.createElement('div');
+            rightGroup.className = 'row-action-group-right';
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'row-video-name';
+            nameSpan.textContent = videoName;
+            rightGroup.appendChild(nameSpan);
+            bar.appendChild(rightGroup);
+
             return bar;
         }
 
@@ -2413,17 +2437,6 @@
                     for (const rowData of projectRows) {
                         const { rowDiv, videoFile, files, hasProjectSc, hasRootSc, rootScEntry } = rowData;
 
-                        const rowHeader = document.createElement('h3');
-                        rowHeader.className = 'project-header';
-                        rowHeader.style.fontSize = '1em';
-                        rowHeader.style.marginTop = '10px';
-                        rowHeader.style.borderBottom = 'none';
-                        rowHeader.appendChild(createDeleteCross(videoFile.name, project.path, videoFile.subfolder, rowDiv));
-                        const rowHeaderText = document.createElement('span');
-                        rowHeaderText.textContent = videoFile.name;
-                        rowHeader.appendChild(rowHeaderText);
-
-                        rowDiv.prepend(rowHeader);
                         rowDiv.appendChild(createRowActionBar(videoFile.name, project.path, videoFile.subfolder, rowDiv));
                         const dateInfo = document.createElement('div');
                         dateInfo.className = 'date-info';
@@ -2653,22 +2666,10 @@
                                 }
                             }
 
-                            const rowHeader = document.createElement('h3');
-                            rowHeader.className = 'project-header';
-                            rowHeader.style.fontSize = '1em';
-                            rowHeader.style.marginTop = '10px';
-                            rowHeader.style.borderBottom = 'none';
-                            rowHeader.appendChild(createDeleteCross(videoBaseName, subfolderName, '', rowDiv));
-                            const rowHeaderText = document.createElement('span');
-                            rowHeaderText.textContent = videoBaseName;
-                            rowHeader.appendChild(rowHeaderText);
-                            
-                            rowDiv.appendChild(rowHeader);
-
+                            rowDiv.appendChild(createRowActionBar(videoBaseName, subfolderName, '', rowDiv));
                             const thumbnailsContainer = document.createElement('div');
                             thumbnailsContainer.className = 'thumbnails-container';
                             rowDiv.appendChild(thumbnailsContainer);
-                            rowDiv.appendChild(createRowActionBar(videoBaseName, subfolderName, '', rowDiv));
 
                             canvasElements.push(rowDiv);
                             updateRowUI(rowDiv, videoBaseName, subfolderName);
@@ -2901,6 +2902,8 @@
                     rowDiv.className = 'landscape-row';
                     rowDiv.dataset.projectPath = project.path;
 
+                    rowDiv.appendChild(createRowActionBar('playlist_entry', project.path, candidateVideos[currentIndex].subfolder, rowDiv));
+
                     const navContainer = document.createElement('div');
                     navContainer.className = 'playlist-nav-container';
                     rowDiv.appendChild(navContainer);
@@ -3020,19 +3023,6 @@
                         playVideo(videoFile, activeRotation, activeFlipped);
                     });
 
-                    const rowHeader = document.createElement('h3');
-                    rowHeader.className = 'project-header';
-                    rowHeader.style.fontSize = '1em';
-                    rowHeader.style.marginTop = '10px';
-                    rowHeader.style.borderBottom = 'none';
-                    rowHeader.appendChild(createDeleteCross('playlist_entry', project.path, candidateVideos[currentIndex].subfolder, rowDiv));
-                    const rowHeaderText = document.createElement('span');
-                    rowHeaderText.textContent = 'Playlist Item';
-                    rowHeader.appendChild(rowHeaderText);
-                    
-                    rowDiv.prepend(rowHeader);
-                    rowDiv.appendChild(createRowActionBar('playlist_entry', project.path, candidateVideos[currentIndex].subfolder, rowDiv));
-                    
                     updateRowUI(rowDiv, 'playlist_entry', project.path);
 
                     multiplierInput.addEventListener('change', () => {
